@@ -1,41 +1,43 @@
-# Product Requirement Document (PRD): Google in a Day
+# Product Requirement Document (PRD): Advanced Search Engine Architecture
 
 ## 1. Project Goal
-The objective is to architect and implement a fully functional web crawler and a real-time search engine from scratch. The system must demonstrate the ability to navigate complex web structures, index content dynamically, and provide search results concurrently without relying on high-level frameworks.
+The primary objective is to architect and implement a high-performance, persistent web crawler and a real-time search engine from the ground up. The system must demonstrate advanced capabilities in recursive web navigation, dynamic indexing, and the exposure of data through a RESTful API. A critical focus is placed on the transition from simple keyword matching to relevance-based ranking using lexical frequency and hierarchical depth.
 
-## 2. Technical Constraints (Strict)
-* **Native Implementation Only:** To ensure a deep understanding of network protocols and data structures, the use of high-level scraping or crawling libraries (such as Scrapy, BeautifulSoup, or Selenium) is strictly prohibited.
-* **Permitted Modules:** The project relies exclusively on Python’s standard library. Core modules used include `urllib.request` for networking, `threading` for concurrency, `re` for text parsing, and `json` for data persistence.
-* **Environment:** The entire system, including data storage and indexing, is designed to run on `localhost`.
+## 2. Technical Constraints & Frameworks
+* **Native Implementation Architecture:** To ensure deep architectural control, core components such as networking and parsing must rely on Python’s standard library (urllib.request, re). 
+* **Web Service Integration:** The system is mandated to use the Flask framework to expose internal data structures as a standardized web service on Port 3600.
+* **Lexical Analysis:** The engine must move beyond binary presence/absence checks, utilizing the collections.Counter module for precise token frequency calculation.
+* **Environment:** The entire ecosystem—including the crawler, the Flask API, and the persistent JSON storage—is designed for optimized execution on localhost.
 
-## 3. Component Breakdown
+## 3. Component Specifications
 
-### A. Indexer (Web Crawler)
-The indexer serves as the primary data acquisition layer with the following specifications:
-* **Recursive Discovery:** Starting from a seed `origin_url`, the system traverses the web up to a maximum depth of `k`.
-* **Uniqueness Enforcement:** A thread-safe "Visited" set is maintained to ensure the crawler never visits the same URL more than once, preventing infinite loops and redundant processing.
-* **Back Pressure & Load Management:** To ensure system stability, the indexer implements back-pressure mechanisms. This includes artificial latency (throttling) and real-time monitoring of the crawl queue depth.
-* **Thread-Safe Storage:** Since indexing and searching occur simultaneously, all shared data structures are protected by Mutexes (`threading.Lock`) to prevent data corruption and race conditions.
+### A. High-Density Indexing Engine (Crawler)
+The indexing layer serves as the data acquisition foundation with the following rigorous specifications:
+* **Recursive Frequency Mapping:** The engine traverses web structures starting from a seed URL up to a maximum depth of k, simultaneously calculating word frequencies for every discovered page.
+* **Inverted Index Quadruple Schema:** For every indexed token, the system maintains a structured record containing the Target URL, Origin URL, Depth, and Frequency.
+* **Concurrency & Synchronization:** To facilitate simultaneous background indexing and foreground API querying, all shared resources (the inverted index and visited set) are protected by a threading.Lock (Mutex) mechanism.
+* **Load Management:** The system implements back-pressure logic, including artificial latency (throttling), to manage CPU utilization and respect target server bandwidth.
 
-### B. Searcher (Query Engine)
-The searcher provides a concurrent interface to query the gathered data:
-* **Query Processing:** The engine accepts string-based user queries and parses them against a dynamically updated inverted index.
-* **Result Format:** For every match, the system returns a triple in the format: `(relevant_url, origin_url, depth)`.
-* **Live Search Capability:** The search engine is fully functional while the indexer is active, reflecting new results in real-time as they are discovered.
-* **Ranking Heuristic:** A keyword-matching heuristic is used to identify and rank relevant content from the crawled dataset.
+### B. RESTful Search API & Ranking Layer
+The searcher is no longer a CLI-bound tool but a structured web service:
+* **Query Interface:** The engine accepts HTTP GET requests via a standardized /search endpoint, parsing string-based queries against the persistent inverted index.
+* **Relevance Sorting Logic:** The system implements server-side sorting. When the sortBy=relevance parameter is invoked, results are ordered using a weighted formula: (Frequency * 10) + 1000 - (Depth * 5).
+* **Data Interchange Format:** Results are delivered as a JSON object, providing transparency into the engine's hit count and result metadata (URL, Origin, Depth, Frequency).
 
-### C. System Visibility (CLI Dashboard)
-A command-line interface provides a real-time "heartbeat" of the system's operational health:
-* **Progress Tracking:** Real-time display of processed URLs versus currently queued links.
-* **Operational Metrics:** Continuous updates on "Queue Depth" and "Back-pressure Status" (Throttling).
+### C. Architectural Resilience (Persistence)
+To ensure system continuity and data integrity, a dedicated persistence layer is integrated:
+* **Atomic State Serialization:** The engine periodically serializes the current global state (visited set and inverted index) into a local JSON-formatted database (p.data).
+* **Session Restoration:** Upon initialization, the system automatically detects and restores the previous indexing state, allowing for seamless crawl resumption without data loss.
 
-### D. Data Persistence & Recovery (Bonus Feature)
-To ensure the system is resilient to interruptions, a persistence layer has been integrated:
-* **State Serialization:** The system automatically serializes the current indexing state into a local JSON file.
-* **Session Resumption:** The system is capable of being resumed after an interruption without starting the crawl from scratch, utilizing the saved state to restore the visited set and index.
+### D. System Observability
+The architecture provides real-time insights into its internal operational health:
+* **Telemetry Display:** Continuous monitoring of total processed URLs, the current depth of the crawl queue, and the active throttling status.
+* **API Logging:** Real-time tracking of incoming HTTP requests and internal retrieval latency.
 
-## 4. Success Criteria & Evaluation
-The project is evaluated based on three core pillars:
-* **Functionality (40%):** Successful recursive crawling and the ability to perform concurrent searches.
-* **Architectural Sensibility (40%):** Effective management of thread safety, resource allocation, and back-pressure logic.
-* **AI Stewardship (20%):** The ability to justify design choices, maintain code clarity, and demonstrate effective oversight of the development process.
+## 4. Success Criteria & Evaluation Metrics
+The project is evaluated based on the following engineering pillars:
+* **Functional Integration (40%):** Successful execution of recursive crawling coupled with a fully operational RESTful API.
+* **Algorithmic Accuracy (40%):** The ability of the ranking algorithm to correctly prioritize content-dense pages and handle depth penalties as verified by manual calculations.
+* **System Design & Stewardship (20%):** Demonstrated ability to manage concurrency, justify architectural trade-offs, and maintain a robust, scalable codebase.
+
+Developed as the Final Engineering Specification for the "Google In A Day" Challenge.

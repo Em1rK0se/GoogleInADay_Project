@@ -6,6 +6,7 @@ import threading
 import time
 import socket
 import json # Native module for data persistence (Requirement-friendly) 
+from flask import Flask, request, jsonify
 
 # --- GLOBAL NETWORK & SSL CONFIGURATION ---
 # Ensures cross-platform compatibility and bypasses SSL certification issues (essential for macOS). 
@@ -80,9 +81,11 @@ class GoogleInADay:
 
     def index(self, origin, k, current_depth=0):
         """
-        Recursive crawling function with integrated Load Management (Back Pressure). [cite: 4, 7, 75, 79]
-        Now includes periodic persistence to support session resumption. 
+        Recursive crawling function with integrated Load Management (Back Pressure).
+        Now includes periodic persistence and frequency-based lexical indexing.
         """
+        from collections import Counter # Frequency counting for Task 3 requirements
+
         # 1. Atomic Check: Ensuring URL uniqueness and depth compliance. 
         with self.data_lock:
             if origin in self.visited_urls or current_depth > k:
@@ -109,15 +112,18 @@ class GoogleInADay:
                 html = response.read().decode('utf-8', errors='ignore')
                 self.stats["is_throttled"] = False
 
-            # 3. Lexical Analysis (Indexing)
-            # Tokenizing content and populating the inverted index triples. 
+            # 3. Lexical Analysis & Frequency Counting
+            # Tokenizing content and calculating word frequencies for the inverted index.
             words = re.findall(r'\w+', html.lower())
+            word_counts = Counter(words) # Requirement: word url origin depth frequency
+
             with self.data_lock:
-                for word in set(words):
+                for word, count in word_counts.items():
                     if word not in self.word_index:
                         self.word_index[word] = []
-                    # Triple storage format: (target_url, origin_url, depth) 
-                    self.word_index[word].append((origin, origin, current_depth))
+                    # Triple storage format updated to include frequency:
+                    # (target_url, origin_url, depth, frequency)
+                    self.word_index[word].append((origin, origin, current_depth, count))
 
             # 4. Link Discovery & Periodic State Saving
             # Saving state periodically to handle unexpected interruptions.
@@ -163,55 +169,72 @@ class GoogleInADay:
         """
         with self.data_lock:
             return self.stats.copy()
+        
 
-# --- Main Execution Block (CLI Dashboard) ---
+# --- API LAYER ---
+# Initializing Flask application to serve search results over HTTP.
+app = Flask(__name__)
+
+# Global engine instance will be accessed by the Flask routes.
+# Note: Ensure 'engine' is defined in the main block before app runs.
+
+@app.route('/search', methods=['GET'])
+def api_search():
+    """
+    Exposes the inverted index via a RESTful endpoint.
+    Example: http://localhost:3600/search?query=protocol&sortBy=relevance
+    """
+    query = request.args.get('query', '').lower()
+    sort_by = request.args.get('sortBy', 'relevance')
+    
+    # Retrieve results from the shared engine instance
+    results = engine.search(query)
+    
+    # Implementing Relevance Ranking:
+    # We sort by frequency (index 3 in our quadruple) in descending order.
+    if sort_by == 'relevance':
+        results.sort(key=lambda x: x[3], reverse=True)
+
+    # Transform internal data structure into a clean JSON-friendly format.
+    formatted_results = [
+        {
+            "url": r[0], 
+            "origin": r[1], 
+            "depth": r[2], 
+            "frequency": r[3]
+        } for r in results
+    ]
+    
+    return jsonify({
+        "query": query,
+        "count": len(formatted_results),
+        "results": formatted_results
+    })
+
+
+# --- MAIN EXECUTION BLOCK ---
 if __name__ == "__main__":
+    # Initialize the core search engine architecture
     engine = GoogleInADay()
     
     # Configuration: iana.org provides a bot-friendly target for evaluation.
     target_url = "https://www.iana.org" 
     k_depth = 1  
     
-    # Background Daemon Thread for Live Indexing. 
+    # Background Indexing Thread:
+    # Allows the crawler to populate the index while the API server handles incoming requests.
     indexer = threading.Thread(target=engine.index, args=(target_url, k_depth))
     indexer.daemon = True 
     indexer.start()
 
-    print(f"--- Search Engine Initialized: Crawling {target_url} (depth={k_depth}) ---")
-    print("Commands: Enter a keyword to search, or type 'exit' to save and quit.")
+    print(f"--- API Server Starting on http://localhost:3600 ---")
+    print(f"--- Crawling started for: {target_url} ---")
+    print("To search, use your browser: http://localhost:3600/search?query=protocol&sortBy=relevance")
 
+    # Start the Flask web server on port 3600 as required.
+    # use_reloader=False is mandatory to prevent starting multiple indexing threads.
     try:
-        while True:
-            # Synchronized UI refresh for real-time monitoring.
-            stats = engine.get_stats()
-            print("\n" + "="*55)
-            status_text = 'THROTTLED (Back Pressure)' if stats['is_throttled'] else 'ACTIVE'
-            print(f"SYSTEM STATUS: {status_text}")
-            print(f"Pages Processed: {stats['processed_count']} | Current Queue Depth: {stats['current_queue_depth']}")
-            print("="*55)
-            
-            user_input = input("Search Query: ").strip()
-            
-            if user_input.lower() == 'exit':
-                print("\nInitiating secure shutdown...")
-                engine.save_state() # Ensure final state is captured. 
-                print("Index data preserved. Goodbye!")
-                break
-            
-            if not user_input:
-                continue
-
-            # Concurrent search functionality while indexing is in progress.
-            results = engine.search(user_input)
-            
-            if results:
-                print(f"\nDiscovered {len(results)} relevant results:")
-                # Displaying top results in (target_url, origin_url, depth) format.
-                for res_url, origin, depth in results[:10]:
-                    print(f" -> {res_url} (Depth: {depth})")
-            else:
-                print(f"\nNo occurrences found for '{user_input}'. Indexing ongoing...")
-                
+        app.run(port=3600, debug=False, use_reloader=False)
     except KeyboardInterrupt:
+        print("\nSaving state and shutting down...")
         engine.save_state()
-        print("\nShutdown by user. State saved.")
